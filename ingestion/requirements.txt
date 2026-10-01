@@ -1,0 +1,17 @@
+# Dependances du pont d'ingestion MQTT -> Kafka.
+# Versions epinglees : la reproductibilite d'un flux de donnees commence par
+# celle de son environnement d'execution.
+
+# Client MQTT (Eclipse Paho). v2 : l'API de rappel a change, le code utilise
+# `CallbackAPIVersion.VERSION2` et attend les nouvelles signatures.
+paho-mqtt==2.1.0
+
+# Client Kafka (librdkafka). Le binding `confluent-kafka` est retenu plutot
+# que `kafka-python` pour trois raisons decisives ici :
+#   - support natif du protocole idempotent (`enable.idempotence`), qui
+#     supprime les doublons consecutifs a une reprise apres incident ;
+#   - codecs de compression integres (lz4, zstd), ce qui divise par trois le
+#     volume a ecrire sur un flux de mesures tres repetitif ;
+#   - gestion de la reconnexion et de la file interne, qui absorbe une
+#     coupure broker sans intervention applicative.
+confluent-kafka==2.15.1

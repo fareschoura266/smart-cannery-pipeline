@@ -1,0 +1,315 @@
+# =============================================================================
+# Smart Cannery Pipeline — configuration du simulateur de capteurs
+# =============================================================================
+# Ce fichier est la source unique des reglages du simulateur : connexion MQTT,
+# cadence d'emission, et description de chaque capteur. Il est surcharge, au
+# moment du demarrage, par les variables d'environnement (MQTT_HOST, MQTT_PORT,
+# MQTT_QOS, SIM_INTERVAL, SIM_DURATION, SIM_SEED, SIM_LOG_LEVEL), ce qui permet
+# au meme fichier de servir en local et en conteneurisation.
+#
+# Convention : tous les blocs `params` ci-dessous decrivent la PHYSIQUE du
+# capteur. Les probabilites sont des probabilites PAR ECHANTILLON, pas par
+# seconde : a intervalle_seconds = 2, une probabilite de 0.01 correspond a un
+# evenement toutes les ~3 minutes. Changer l'intervalle change donc la duree
+# reelle des evenements, ce qui est voulu — une simulation rapide doit produire
+# des evenements plus courts, pas plus frequents.
+# =============================================================================
+
+mqtt:
+  # Nom resolu sur le reseau Docker. En execution locale (make sim-run), le
+  # broker est expose sur l'hote, donc `localhost` convient.
+  broker_host: "localhost"
+  broker_port: 1883
+
+  # Identifiant du client. Doit rester unique : le broker deconnecte le
+  # client le plus ancien si deux clients partagent le meme identifiant.
+  client_id: "cannery-simulator-01"
+
+  # Keepalive : intervalle maximal sans trafic avant que le broker ne
+  # declare la connexion perdue. Il doit rester nettement inferieur au
+  # `keepalive` du pont d'ingestion, afin que la detection de panne soit
+  # arbitree par le plus reactif des deux.
+  keepalive: 60
+
+  # QoS 1 (au moins une fois). Un QoS 0 perdrait silencieusement des
+  # telemetries lors d'une micro-coupure du reseau.
+  qos: 1
+
+  # `retain: false` est imperatif : un message retain ecrase la derniere valeur
+  # connue du topic. Sur un flux continu, la retention ne ferait qu'accumuler
+  # des messages perimes qu'un nouvel abonne receptionnerait a tort comme
+  # etat courant.
+  retain: false
+
+  # Session propre : aucun etat de souscription n'est conserve. Le simulateur
+  # ne souscrit a rien, le parametre n'est pose que par coherence.
+  clean_session: true
+
+  # Reconnexion automatique (voir `loop_start()` + `connect_async()` dans
+  # main.py). Le delai maximal borne le temps d'indisponibilite apres un
+  # redemarrage du broker.
+  reconnect_min_delay: 1
+  reconnect_max_delay: 60
+
+  # Nombre de messages QoS>0 en vol vers le broker. Borne la memoire du client
+  # si le broker cesse de repondre.
+  max_inflight_messages: 20
+
+  # Delai d'attente du PUBACK avant d'abandonner la publication en cours.
+  publish_timeout: 5.0
+
+  # Authentification : laisse vide tant que le broker autorise les connexions
+  # anonymes (voir mqtt/mosquitto.conf).
+  username: null
+  password: null
+
+simulation:
+  # Cadence d'emission. 2 s produit 2 messages/s par capteur, soit 8 messages/s
+  # sur l'ensemble du site : tres en deca de la capacite de l'infrastructure,
+  # et suffisant pour rendre visible l'autocorrelation de la vibration.
+  interval_seconds: 2.0
+
+  # Jitter relatif applique a la cadence, pour eviter que les quatre capteurs
+  # publient a la meme milliseconde.
+  jitter_ratio: 0.15
+
+  # Duree totale de fonctionnement. 0 = jusqu'a l'arret du processus
+  # (Ctrl+C), ce qui est le mode normal en developpement.
+  duration_seconds: 0
+
+  # Graine aleatoire globale. Fixee, elle rend la simulation entierement
+  # reproductible : deux executions produisent les memes series. Laisser a
+  # `null` pour des series differentes a chaque execution.
+  random_seed: null
+
+  log_level: "INFO"
+
+sensors:
+  # ===========================================================================
+  # 1. CHAMBRE FROIDE — conservation
+  #    Consigne -20 °C, surveillance de la rupture de chaine du froid.
+  # ===========================================================================
+  cold_chain:
+    enabled: true
+    topic: "cannery/cold_chain"
+    instances:
+      - sensor_id: "CC-CHAMBER-01"
+        location: "Batiment A - Chambre froide 1 (surgeles)"
+        params:
+          temperature_setpoint: -20.0
+          temperature_noise_std: 0.12        # bruit de mesure, °C
+          temperature_reversion: 0.04        # gain du groupe froid
+          min_temperature: -28.0
+          max_temperature: -5.0
+          humidity_setpoint: 75.0            # %HR
+          humidity_noise_std: 0.6
+          humidity_reversion: 0.03
+          min_humidity: 40.0
+          max_humidity: 99.0
+
+          # Seuils de la chaine du froid (§2.1 du dictionnaire de donnees).
+          temperature_warning_threshold: -18.0
+          temperature_critical_threshold: -15.0
+          humidity_warning_threshold: 85.0
+          humidity_critical_threshold: 92.0
+
+          # Ouverture de porte : evenement d'exploitation courant.
+          door_probability: 0.010
+          door_min_samples: 5
+          door_max_samples: 15
+          door_rise_per_sample: 0.28         # °C / echantillon
+          door_humidity_rise_per_sample: 2.0 # %HR / echantillon
+
+          # Degivrage : cycle periodique ATTENDU. La temperature monte vite
+          # mais c'est normal — le statut est plafonne a WARNING.
+          defrost_probability: 0.002
+          defrost_min_samples: 6
+          defrost_max_samples: 10
+          defrost_rise_per_sample: 1.30
+          defrost_humidity_rise_per_sample: 4.0
+
+          # Panne du groupe froid : anomalie de longue duree, maintenue
+          # jusqu'a l'intervention, puis relance. La duree d'arret est
+          # volontairement importante : la chambre a ce moment-la perdu sa
+          # chaine du froid, et le lot stocke est engage.
+          compressor_failure_probability: 0.0004
+          compressor_failure_min_samples: 40
+          compressor_failure_max_samples: 90
+          compressor_failure_rise_per_sample: 0.55
+          # Derive d'humidite plus faible que celle de la temperature
+          # (0,55) : a taux d'evaporation egal, une masse d'air plus chaude
+          # contiendrait plus d'humidite, mais l'ecoulement d'air froid
+          # parasite du groupe arrete compense largement l'effet.
+          compressor_failure_humidity_rise_per_sample: 0.25
+
+  # ===========================================================================
+  # 2. AUTOCLAVE — sterilisation (point critique de controle)
+  #    Palier a 121 °C / ~3,0 bar absolus.
+  # ===========================================================================
+  autoclave:
+    enabled: true
+    topic: "cannery/autoclave"
+    instances:
+      - sensor_id: "AC-AUTOCLAVE-01"
+        location: "Batiment B - Atelier sterilisation - Retort 1"
+        params:
+          ambient_temperature: 21.0
+          target_temperature: 121.0
+          min_temperature: 5.0
+          max_temperature: 140.0
+          atmospheric_pressure: 1.013        # bar, pression au repos
+          min_pressure: 0.50
+          max_pressure: 4.00
+
+          temperature_noise_std: 0.10
+
+          # Rampe de montee : 6,2 °C par echantillon, soit ~32 s pour
+          # atteindre la consigne depuis l'ambiante.
+          heating_rate: 6.2
+          heating_tolerance: 0.5             # ecart admissible pour le palier
+          hold_gain: 0.08                    # correction du regulateur en palier
+          cooling_rate: 1.9
+          venting_gain: 0.12                 # retour a l'ambiante
+          venting_temperature: 60.0          # seuil de passage en evacuation
+          release_temperature: 35.0          # seuil de retour au repos
+
+          # Durees des phases, en echantillons. Le palier de sterilisation
+          # reel (F0 = 3 min a 121 °C) est comprime ici : le simulateur doit
+          # produire un cycle entier en quelques minutes pour etre observables.
+          idle_min_samples: 20
+          idle_max_samples: 70
+          hold_min_samples: 90
+          hold_max_samples: 160
+          cooling_min_samples: 20
+          cooling_max_samples: 45
+          venting_min_samples: 10
+          venting_max_samples: 20
+          maintenance_min_samples: 15
+          maintenance_max_samples: 40
+          fault_min_samples: 25
+          fault_max_samples: 60
+          cycle_start_probability: 0.20      # proba de lancer un cycle par echantillon
+
+          # Fuite : chute de pression a temperature maintenue, signature
+          # inconfondable d'une perte d'etancheite. Probabilite par
+          # echantillon de palier : a 0,0035, environ un cycle sur dix
+          # s'interrompt, ce qui laisse une majorite de cycles complets
+          # observables (indispensable pour etudier le F0 reel).
+          leak_probability: 0.0035
+          leak_min_samples: 4
+          leak_max_samples: 12
+          leak_pressure_drop_per_sample: 0.12 # bar / echantillon
+
+          # Seuils de securite et de qualite du palier.
+          over_temperature_threshold: 135.0
+          over_pressure_threshold: 3.60
+          hold_min_temperature: 115.0
+          hold_min_pressure: 2.50
+
+  # ===========================================================================
+  # 3. LIGNE DE PRODUCTION — mise en boite
+  #    Compteurs monotones, base du calcul d'OEE (Semaine 3).
+  # ===========================================================================
+  production_line:
+    enabled: true
+    topic: "cannery/production_line"
+    instances:
+      - sensor_id: "PL-LINE-01"
+        location: "Batiment C - Ligne de mise en boite 1"
+        params:
+          units_per_hour: 3600.0              # cadence nominale de la ligne
+          cadence_variation: 0.04             # +/- 4 % de coefficient de variation
+          base_defect_rate: 0.012             # 1,2 % de rebuts en regime nominal
+          initial_units_processed: 1284637    # la ligne n'est pas neuve
+          initial_defective_units: 15822
+
+          # Arrets de la machine. La production n'avance que si
+          # machine_status == "RUNNING" : c'est l'invariant qui permet de
+          # reconstruire l'historique de production a partir du seul flux.
+          fault_probability: 0.0015
+          fault_min_samples: 15
+          fault_max_samples: 40
+          cleaning_probability: 0.0008        # rince-ligne, arret PREVU
+          cleaning_min_samples: 25
+          cleaning_max_samples: 60
+          unplanned_stop_probability: 0.0005
+          idle_min_samples: 10
+          idle_max_samples: 30
+
+          # Rafale de rebuts : taux de rebut multiplie, evenement
+          # correspondant a un der reglage machine ou a un lot de matiere
+          # defectueux.
+          defect_burst_probability: 0.0010
+          defect_burst_min_samples: 10
+          defect_burst_max_samples: 35
+          defect_burst_rate: 0.080
+          defect_burst_max_rate: 0.150
+
+          # Taux de rebut surveille par controle statistique (p-chart) sur une
+          # FENETRE GLISSANTE des `defect_rate_window_units` dernieres boites
+          # produites. Le taux cumule depuis la mise en service ne convient pas
+          # : sur 1,28 M de boites, un episode de rebut ne le deplace que de
+          # quelques milliemes de point, et aucun seuil ne serait jamais
+          # franchi. La fenetre, elle, est ce que le SPC surveille reellement,
+          # et la seule qui declenche une alerte en temps utile.
+          # 100 unites ~ 100 s a cadence nominale : assez long pour lisser le
+          # bruit d'echantillonnage, assez court pour voir monter une rafale.
+          defect_rate_window_units: 100
+          defect_rate_warning_threshold: 5.0    # % de rebuts sur la fenetre
+          defect_rate_critical_threshold: 10.0  # % de rebuts sur la fenetre
+
+  # ===========================================================================
+  # 4. VIBRATION MACHINE — maintenance predictive
+  #    Seuils ISO 10816-3. Les trois grandees evoluent de facon correlee.
+  # ===========================================================================
+  machine_vibration:
+    enabled: true
+    topic: "cannery/machine_vibration"
+    instances:
+      - sensor_id: "MV-CONDIT-01"
+        location: "Batiment C - Conditionneur de la ligne 1"
+        params:
+          # Arbre a 1480 tr/min -> frequence de rotation de 24,67 Hz, qui est
+          # le pic spectral dominant en regime sain.
+          shaft_speed_rpm: 1480.0
+          frequency_noise_std: 0.004          # derive relative du regime
+          bearing_defect_frequency_ratio: 3.2 # rapport BPFO / frequence d'arbre
+
+          # Amplitude : bruit et rappel faibles, car une mesure de vibration est
+          # fortement autocorrelee. La consigne se deplace avec la degradation
+          # (voir sensors/machine_vibration.py) : 1,2 -> 4,8 mm/s, soit
+          # deliberement au-dela de la zone D de l'ISO 10816-3 (4,5).
+          baseline_amplitude: 1.20             # mm/s RMS, zone A ISO 10816-3
+          amplitude_noise_std: 0.06
+          amplitude_reversion: 0.05
+          max_amplitude: 11.0
+
+          # Temperature de palier : 45 -> 100 °C a degradation maximale, au
+          # dela du seuil critique de 95 °C.
+          baseline_temperature: 45.0           # °C
+          temperature_noise_std: 0.25
+          temperature_reversion: 0.05
+          min_temperature: 5.0
+          max_temperature: 120.0
+          temperature_warning_threshold: 75.0
+          temperature_critical_threshold: 95.0
+
+          # Episode de degradation progressive du roulement. Borne dans le
+          # temps (montee, palier, remplacement), et non absorbant : sans cela
+          # la premiere degradee rendrait la machine irreversiblement
+          # degradee et tous les echantillons suivants seraient identiques.
+          bearing_failure_probability: 0.0006
+          degradation_ramp_samples: 25         # duree de la montee
+          degradation_hold_min_samples: 30     # regime degrade avant
+          degradation_hold_max_samples: 70     # remplacement du roulement
+          degradation_amplitude_gain: 3.6      # mm/s a degradation maximale
+          degradation_temperature_gain: 60.0  # °C a degradation maximale (45 -> 105)
+
+          # Anomalies ponctuelles, sans effet durable sur l'etat du roulement.
+          imbalance_probability: 0.004
+          misalignment_probability: 0.003
+          transient_min_samples: 3
+          transient_max_samples: 10
+          imbalance_amplitude_gain: 2.5        # mm/s
+          misalignment_amplitude_gain: 1.2
+          misalignment_temperature_gain: 8.0

@@ -1,0 +1,10 @@
+# Dependances du simulateur de capteurs IoT.
+# Versions epinglees : la reproductibilite d'un flux de donnees commence par
+# celle de son environnement d'execution.
+
+# Client MQTT ( Eclipse Paho). v2 : l'API de rappel a change, le code utilise
+# `CallbackAPIVersion.VERSION2` et attend les nouvelles signatures.
+paho-mqtt==2.1.0
+
+# Lecture du fichier de configuration YAML.
+PyYAML==6.0.3
