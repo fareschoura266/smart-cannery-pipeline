@@ -1,0 +1,48 @@
+# Contexte de construction de l'image Spark.
+#
+# Seuls les fichiers nécessaires a `streaming/Dockerfile` sont transmis au
+# daemon. Sans ce fichier, le contexte envoye l'integralite du depot — y compris
+# `.git`, les volumes Docker et les journaux de Python — ce qui peut representer
+# plusieurs gigaoctets et ralentit considerablement chaque construction.
+#
+# La consequence la plus grave n'est pas la lenteur. `docker build` **capt le
+# contexte au moment ou la construction demarre**, pas a chaque `COPY` : un
+# fichier modifie pendant la construction est copie dans son etat anterieur, et
+# l'image obtenue contient une version obsolete — sans le moindre avertissement.
+# Cette situation a ete reellement rencontree sur ce projet, avec deux modules
+# vides dans une image construite comme si leur contenu etait present. Limiter
+# le contexte rend le piege moins probable et rend les constructions
+# reproductibles.
+
+.git
+.github
+.kilo
+.venv
+venv
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.coverage
+htmlcov
+
+# Artefacts de la Semaine 1, sans rapport avec l'image Spark.
+simulator/
+# ingestion/  (retire : necessaire pour le build du bridge)
+scripts/
+mqtt/
+data-lake/
+logs/
+
+# `.kilo` est exclu parce qu'il peut contenir des **worktrees Git**, c'est-à-dire
+# une copie complete du depot pour chaque worktree ouvert. Sans cette exclusion,
+# `docker build` envoie ces copies dans le contexte : le depot est duplique dans
+# `/tmp` du daemon a chaque construction, et `Get-ChildItem -Recurse` sur
+# l'arborescence du projet montre des doublons qui n'ont rien a voir avec le
+# code livre. Aucun fichier de l'image ne depend de `.kilo`.
+
+# Fichiers de configuration locaux, susceptibles de contenir des secrets.
+.env
+.env.*
+!.env.example

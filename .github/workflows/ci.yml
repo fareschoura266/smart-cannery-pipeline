@@ -1,0 +1,272 @@
+# =============================================================================
+# Intégration continue — Smart Cannery Pipeline
+# =============================================================================
+# Le pipeline comporte deux natures de code très différentes, et la CI les
+# traite **séparément**, parce qu'elles n'ont ni la même vitesse ni la même
+# stratégie de vérification.
+#
+# 1. **Règles métier et formules** (`streaming/alerts.py`, `streaming/oee.py`,
+#    `tests/`) : Python pur, sans dépendance. Exécutés sur chaque push, en une
+#    poignée de secondes. C'est ici que se decides la majorité des régressions,
+#    et il n'y a aucune raison de les faire attendre un cluster.
+#
+# 2. **Code Spark** (`streaming/schemas.py`, `utils.py`, `sources.py`,
+#    `jobs/`) : vérifié dans l'image de production, là où PySpark et les
+#    connecteurs existent. Vérifier ces modules hors de leur image donnerait un
+#    résultat faux dans les deux sens : une importation réussie localement ne
+#    garantit rien sur l'image, et une importation échouée localement peut
+#    n'avoir aucune conséquence réelle.
+# =============================================================================
+
+name: CI
+
+on:
+  push:
+    branches: [main, master, develop]
+  # `pull_request` est un déclencheur **frère** de `push`, et non une clé
+  # imbriquée dans celui-ci. L'indentation est ici à déterminante : une clé
+  # indentée sous `push:` devient un paramètre de `push`, que GitHub ignore sans
+  # erreur — et la CI ne se déclenche alors plus jamais sur une Pull Request.
+  # Le contrôle `scripts/check_ci_structure` vérifie explicitement ce point.
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+
+# Une nouvelle exécution annule la précédente sur la même branche. Sans cela,
+# cinq push successifs alignent cinq exécutions et le résultat affiché est celui
+# de la première — donc d'un code qui n'existe plus.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Tests des règles métier — rapide, sans dépendance
+  # ---------------------------------------------------------------------------
+  tests:
+    name: Regles metier et formules TRS
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          # Le cache de dépendances est indexé sur le fichier de
+          # requirements. Sans `cache-dependency-path`, `setup-python` cherche
+          # un `requirements.txt` **à la racine** — où il n'y en a pas, le
+          # projet ayant `streaming/requirements.txt`. Le cache serait alors
+          # désactivé silencieusement, et chaque exécution retéléchargerait
+          # pytest.
+          cache-dependency-path: streaming/requirements.txt
+
+      - name: Installer les dependances
+        # `-r requirements.txt` et non le fichier du projet entier : `pytest`
+        # seul suffit ici. Installer `psycopg2-binary` serait inutile, ce module
+        # n'ayant besoin de PostgreSQL que pour écrire.
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest pytest-cov
+
+      - name: Verifier l integrite des caracteres des sources
+        # Détection des caractères CJK et des mots collés introduits par erreur.
+        #
+        # Ce contrôle est moins exotique qu'il n'y paraît : les réécritures
+        # successives de ce projet ont introduit à plusieurs reprises des
+        # fragments de caractères asiatiques glissés dans la documentation et les
+        # commentaires. Ils sont invisibles à la relecture — un caractère CJK
+        # dans une phrase française se remarque à peine — et ne font jamais
+        # échouer un test, puisque Python les accepte dans un commentaire. La
+        # CI est le seul endroit où ils peuvent être détectés de façon fiable.
+        run: >-
+          python scripts/check_text_integrity.py streaming tests warehouse
+          docs scripts simulator ingestion mqtt
+          Makefile docker-compose.yml .github
+
+      - name: Verifier la structure du workflow lui-meme
+        # Un workflow mal formé est refusé par GitHub **sans message** : le job
+        # ne s'execute pas, et la protection de branche passe au vert sans rien
+        # avoir vérifié. Ce contrôle attrape notamment la clé `pull_request`
+        # accidentellement indentée sous `push`, qui rendrait la CI muette sur
+        # les Pull Requests — donc jamais avant fusion.
+        run: python scripts/check_ci_structure.py
+
+      - name: Verifier la coherence des cibles du Makefile
+        # Trois défauts de Makefile que GNU Make ne signale pas : une cible
+        # annoncée mais inexistante, une cible .PHONY sans recette (« Nothing to
+        # be done »), et une cible omise de .PHONY dont un fichier de même nom
+        # existe — Make exécute alors le fichier et ignore la recette.
+        run: python scripts/check_makefile_targets.py
+
+      - name: Tests unitaires
+        run: python -m pytest tests/ -v --tb=short --junitxml=reports/junit.xml
+
+      - name: Couverture des modules metier
+        # Seuls les modules **sans PySpark** sont mesurés. Les autres ne sont
+        # pas importables ici, et `--cov=streaming` les ferait apparaître à 0 %
+        # — un rapport qui mentirait sur la qualité du projet.
+        run: |
+          python -m pytest tests/ \
+            --cov=streaming.alerts \
+            --cov=streaming.oee \
+            --cov-report=term-missing \
+            --cov-report=xml \
+            --cov-fail-under=90
+
+      - name: Verifier la coherence des seuils avec le dictionnaire de donnees
+        # Les seuils du code et ceux de `docs/data_dictionary.md` sont deux
+        # representations du meme contrat. Ce controle les compare
+        # mecaniquement : sans lui, la premiere correction de seuil dans l'un
+        # des deux fichiers laisse l'autre faux, et aucun test ne le remarque
+        # tant que personne ne compare les deux sources a la main.
+        run: python scripts/check_contract_consistency.py
+
+      - name: Verifier la coherence des packages Java Spark
+        # Les dependances absentes de l'image (connecteur Kafka, `hadoop-aws`,
+        # pilote JDBC) sont declarees **deux fois** : en constantes dans
+        # `streaming/utils.py`, et en valeur `SPARK_PACKAGES` dans le compose,
+        # parce qu'elles doivent etre passees a `spark-submit --packages` et non
+        # au `SparkSession.builder`.
+        #
+        # Ce controle verifie que les deux declarations restent identiques, et
+        # que la version du connecteur Kafka suit celle du Spark construit par
+        # le Dockerfile. Sans lui, une divergence ne se revele qu'en
+        # production, par une `NoSuchMethodError` sans lien apparent avec sa
+        # cause. Ce controle est ici et non dans le poste `spark` : il ne
+        # demande ni image construite ni conteneur.
+        run: python scripts/check_spark_packages.py
+
+      - name: Publier le rapport de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-tests
+          path: reports/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
+  # 2. Vérification du code Spark — dans l'image de production
+  # ---------------------------------------------------------------------------
+  spark:
+    name: Code Spark (image de production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-docker@v3
+
+      - name: Construire l'image Spark
+        # La construction **est** le test : elle vérifie que le Dockerfile est
+        # valide, que la somme SHA-512 de l'archive Spark correspond, et que les
+        # dépendances de `streaming/requirements.txt` s'installent sur la
+        # version de Python déclarée. Une régression ici — une dépendance
+        # incompatible avec Python 3.11, par exemple — est détectée avant
+        # qu'un déploiement n'échoue.
+        run: docker build -f streaming/Dockerfile -t cannery-spark:ci .
+
+      - name: Valider les schemas Spark et l'import des jobs
+        # Vérifie que chaque schéma se construit, que l'enveloppe porte les huit
+        # champs du contrat, et que les trois jobs s'importent sans erreur.
+        # L'import est le seul moyen de détecter, en CI, une signature de
+        # fonction divergente entre un job et le module qu'il appelle.
+        run: |
+          docker run --rm cannery-spark:ci python -m streaming.tools.selfcheck
+
+      - name: Tester les jobs sans broker ni cluster
+        # Exécute le pipeline Spark complet — parsing, conversion d'horodatage,
+        # watermark, fenêtrage, agrégation, calcul du TRS — sur un jeu de
+        # données **statique**, en mode local.
+        #
+        # C'est ce qui permet de vérifier la logique de traitement sans Kafka ni
+        # MinIO. Les tests resteraient sinon cantonnés aux règles métier, et
+        # une erreur dans une expression Spark ne serait découverte qu'en
+        # production — ou pire, jamais.
+        run: |
+          docker run --rm cannery-spark:ci \
+            python -m streaming.tools.pipeline_selftest
+
+  # ---------------------------------------------------------------------------
+  # 3. Cohérence de l'infrastructure
+  # ---------------------------------------------------------------------------
+  infra:
+    name: Infrastructure
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Valider docker-compose
+        # `config --quiet` valide la structure sans démarrer un seul conteneur.
+        # Il attrape une clé mal orthographiée ou un service référencé mais
+        # inexistant — l'erreur la plus fréquente dans un fichier compose, et
+        # celle qui ne se remarque qu'au `up`, après avoir déjà établi des
+        # pulled d'images.
+        run: docker compose config --quiet
+
+      - name: Verifier les services des profils
+        # Vérifie que les profils attendus existent. Un profil mal orthographié
+        # ne produit aucune erreur : `docker compose --profile streming up` ne
+        # démarre simplement rien, et le succès est silencieux.
+        run: |
+          for profile in streaming sim bridge; do
+            echo "--- profil ${profile} ---"
+            docker compose --profile "${profile}" config --services
+          done
+
+      - name: Valider le Makefile
+        # `make help >/dev/null` verifie que le Makefile est analysable.
+        #
+        # La coherence des cibles est verifiee par un script dedie plutot que par
+        # une boucle `make -qp` : ce controle attrape les trois defauts reels d'un
+        # Makefile, tous **silencieux** de la part de GNU Make —
+        #   * une cible annoncee par `make help` mais inexistante
+        #     (`No rule to make target`) ;
+        #   * une cible `.PHONY` sans recette (`Nothing to be done`, sans erreur) ;
+        #   * une cible avec recette, omise de `.PHONY`, et dont un fichier de
+        #     meme nom existe : Make execute alors le FICHIER et ignore la recette.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends make
+          make help >/dev/null
+          python scripts/check_makefile_targets.py
+
+  # ---------------------------------------------------------------------------
+  # 4. Commentaire du pull request
+  # ---------------------------------------------------------------------------
+  # Sans ce poste, le résultat de la CI n'est visible que dans l'onglet Actions.
+  # Un developpeur qui pousse voit un controle rouge sans savoir lequel.
+  report:
+    name: Rapport
+    runs-on: ubuntu-latest
+    needs: [tests, spark, infra]
+    if: always()
+    timeout-minutes: 5
+
+    steps:
+      - name: Synthese
+        run: |
+          echo "### Resultat de la CI — Semaine 2" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Poste | Resultat |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Regles metier et formules TRS | ${{ needs.tests.result }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Code Spark (image de production) | ${{ needs.spark.result }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Infrastructure | ${{ needs.infra.result }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ needs.tests.result }}" != "success" ] || \
+             [ "${{ needs.spark.result }}" != "success" ] || \
+             [ "${{ needs.infra.result }}" != "success" ]; then
+            echo "**Au moins un poste a echoue.**" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "**Tous les postes sont verts.**" >> "$GITHUB_STEP_SUMMARY"
+          fi

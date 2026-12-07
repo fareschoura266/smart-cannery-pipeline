@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Connexion — Cannery SmartPulse</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        'navy': '#0B1F3A',
+        'primary-blue': '#0055FF',
+        'ink': '#17243A',
+        'muted': '#5A6B86',
+        'surface': '#F5F8FF',
+        'mint': '#D1FAE5',
+        'border-subtle': '#CBD8EE',
+      },
+      fontFamily: {
+        'display': ['"Space Grotesk"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'login-title': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'login-sub': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'login-label': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'login-body': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'login-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      borderRadius: {
+        'login-xl': '16px',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+
+    body {
+      background:
+        radial-gradient(circle at 20% 30%, rgba(245, 248, 255, 0.9) 0%, transparent 50%),
+        radial-gradient(circle at 80% 70%, rgba(209, 250, 229, 0.55) 0%, transparent 45%),
+        radial-gradient(circle at 40% 85%, rgba(255, 255, 255, 0.8) 0%, transparent 50%),
+        #F5F8FF;
+      color: #17243A;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+
+    .login-card {
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1.5px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 20px 40px -8px rgba(11, 31, 58, 0.10), 0 4px 12px -2px rgba(0, 85, 255, 0.06);
+      border-radius: 16px;
+    }
+
+    .login-left-gradient {
+      background: linear-gradient(165deg, #EBF2FF 0%, #FFFFFF 55%, #F3F7FF 100%);
+    }
+
+    .btn-login {
+      background: #0055FF;
+      color: #FFFFFF;
+    }
+    .btn-login:hover {
+      background: #0047D4;
+    }
+    .btn-login:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
+    .btn-sso {
+      background: #FFFFFF;
+      border: 1.5px solid rgba(203, 216, 238, 0.9);
+      color: #17243A;
+    }
+    .btn-sso:hover {
+      border-color: #0055FF;
+      background: #F5F8FF;
+    }
+
+    .error-msg {
+      color: #B42318;
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255, 255, 255, 0.4);
+      border-top-color: #FFFFFF;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .input-icon-wrap {
+      position: relative;
+    }
+    .input-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: #5A6B86;
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 200, 'opsz' 14;
+      width: 1em;
+      height: 1em;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .input-field {
+      padding-left: 64px;
+    }
+
+    @media (max-width: 768px) {
+      .login-cols {
+        grid-template-columns: 1fr !important;
+      }
+      .login-left {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body class="font-body antialiased selection:bg-primary-blue selection:text-white">
+
+  <!-- =========================
+       2 COLONNES (60% / 40%)
+       ========================= -->
+  <div class="login-cols grid grid-cols-12 min-h-screen w-full">
+
+    <!-- COLONNE GAUCHE (60%) -->
+    <div class="login-left col-span-7 lg:block hidden relative overflow-hidden">
+      <!-- Image 3D de l'usine en fond, remplit la colonne -->
+      <img
+        src="/static/img/factory-3d.png"
+        alt="Illustration 3D isométrique de l'usine : chambre froide, autoclave, ligne de production, moteur de vibration"
+        class="absolute inset-0 w-full h-full object-cover object-center opacity-90"
+        loading="lazy"
+      />
+
+      <!-- Overlay dégradé pour lisibilité du logo et du slogan -->
+      <div class="absolute inset-0 bg-gradient-to-t from-[#0B1F3A]/60 via-[#0B1F3A]/20 to-transparent pointer-events-none"></div>
+
+      <!-- Logo en haut à gauche -->
+      <div class="absolute top-6 left-6 z-10 flex items-center gap-2">
+        <div class="w-10 h-10 rounded-lg bg-white/95 border border-white/80 flex items-center justify-center shadow-sm overflow-hidden">
+          <span class="material-symbols-outlined text-[26px] text-primary-blue" style="font-variation-settings: 'FILL' 1, 'wght' 700, 'GRAD' 200, 'opsz' 26;">inventory_2</span>
+        </div>
+        <div class="flex flex-col items-start leading-tight">
+          <span class="font-display text-[18px] text-navy font-bold tracking-tight">Cannery</span>
+          <span class="font-display text-[18px] text-primary-blue font-bold tracking-tight">SmartPulse</span>
+          <span class="font-body text-[11px] text-muted font-medium uppercase tracking-wider mt-0.5">Industry 4.0</span>
+        </div>
+      </div>
+
+      <!-- Slogan en bas à gauche -->
+      <div class="absolute bottom-8 left-6 z-10 text-left max-w-xs">
+        <span class="font-body text-login-sm text-[rgba(11,31,58,0.8)] font-medium">Supervision temps r&eacute;el pour l&#39;Industrie 4.0</span>
+      </div>
+    </div>
+
+    <!-- COLONNE DROITE (40%) : carte de login centr&eacute;e -->
+    <div class="col-span-5 flex items-center justify-center bg-surface/60 px-4">
+      <div class="login-card w-full max-w-md p-8 md:p-10 relative z-10">
+
+        <!-- 1. Badge sécurit&eacute; -->
+        <div class="flex items-center justify-center gap-1.5 mb-7">
+          <span class="material-symbols-outlined text-[13px] text-muted" style="font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 14;">lock</span>
+          <span class="font-body text-login-sm text-muted font-medium">🔒 Connexion s&eacute;curis&eacute;e</span>
+        </div>
+
+        <!-- 2. Titre -->
+        <h1 class="font-display text-login-title text-navy font-bold text-center mb-1 tracking-tight">Connexion</h1>
+        <!-- 3. Sous-titre -->
+        <p class="font-body text-login-sub text-muted text-center mb-8">Acc&eacute;dez &agrave; votre tableau de bord</p>
+
+        <!-- Message d'erreur (affich&e9 dynamiquement) -->
+        <div id="login-error" class="hidden mb-6 flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-100 text-sm font-body text-red-700">
+          <span class="material-symbols-outlined text-[15px] text-red-500 mt-0.5 shrink-0" aria-hidden="true">error</span>
+          <span id="login-error-text">Email ou mot de passe incorrect</span>
+        </div>
+
+        <!-- Formulaire -->
+        <form id="login-form" class="space-y-4">
+          <!-- Champ Email -->
+          <div class="input-icon-wrap">
+            <span class="material-symbols-outlined input-icon" aria-hidden="true">mail</span>
+            <input
+              type="email"
+              name="email"
+              id="login-email"
+              placeholder="admin@cannery.com"
+              class="input-field w-full px-4 py-3.5 rounded-lg bg-white border border-[#CBD8EE]/80 text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary-blue/50 focus:border-primary-blue transition-all text-sm"
+              autocomplete="email"
+              required
+            >
+          </div>
+
+          <!-- Champ Mot de passe -->
+          <div class="input-icon-wrap relative">
+            <span class="material-symbols-outlined input-icon z-10" aria-hidden="true">lock</span>
+            <input
+              type="password"
+              name="password"
+              id="login-password"
+              placeholder="••••••••"
+              class="input-field w-full px-4 py-3.5 rounded-lg bg-white border border-[#CBD8EE]/80 text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary-blue/50 focus:border-primary-blue transition-all text-sm pr-10"
+              autocomplete="current-password"
+              required
+            >
+            <button
+              type="button"
+              id="toggle-password"
+              class="absolute right-3 top-1/2 -translate-y-1/2 z-20 p-1.5 rounded hover:bg-[#F5F8FF] text-muted transition-colors"
+              aria-label="Afficher/Masquer le mot de passe"
+              aria-pressed="false"
+            >
+              <span class="material-symbols-outlined text-[17px]" style="font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;">visibility_off</span>
+            </button>
+          </div>
+
+          <!-- Se souvenir de moi + Mot de passe oubli&e9 -->
+          <div class="flex items-center justify-between">
+            <label class="flex items-center gap-2 cursor-pointer text-login-sm text-muted select-none">
+              <input type="checkbox" name="remember" class="w-3.5 h-3.5 rounded border-[#CBD8EE] text-primary-blue focus:ring-primary-blue accent-primary-blue">
+              <span>Se souvenir de moi</span>
+            </label>
+            <a href="#" class="font-body text-login-sm text-primary-blue hover:text-primary-blue/90 underline underline-offset-2">Mot de passe oubli&e9 ?</a>
+          </div>
+
+          <!-- Bouton Se connecter -->
+          <button
+            type="submit"
+            id="login-btn"
+            class="btn-login w-full py-3.5 rounded-lg font-body font-semibold text-sm tracking-tight flex items-center justify-center gap-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <span id="login-btn-label">Se connecter</span>
+            <span id="login-btn-spinner" class="spinner hidden"></span>
+          </button>
+
+          <!-- Séparateur "ou" -->
+          <div class="relative my-6">
+            <div class="absolute inset-0 flex items-center">
+              <span class="w-full border-t border-[#CBD8EE]/60"></span>
+            </div>
+            <span class="relative flex items-center justify-center px-2 bg-white text-login-sm text-muted font-medium">
+              ou
+            </span>
+          </div>
+
+          <!-- Bouton SSO -->
+          <button type="button" id="login-sso" class="btn-sso w-full py-3.5 rounded-lg font-body font-semibold text-sm border transition-colors flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-[18px] text-muted" style="font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 22;">login</span>
+            <span>Se connecter avec SSO</span>
+          </button>
+
+          <!-- Texte bas -->
+          <p class="mt-8 text-center font-body text-login-sm text-muted">
+            Pas encore de compte ? <span class="text-navy font-medium">Contactez l&#39;administrateur.</span>
+          </p>
+        </form>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      var form = document.getElementById('login-form');
+      var btn = document.getElementById('login-btn');
+      var btnLabel = document.getElementById('login-btn-label');
+      var btnSpinner = document.getElementById('login-btn-spinner');
+      var errorEl = document.getElementById('login-error');
+      var errorText = document.getElementById('login-error-text');
+      var emailInput = document.getElementById('login-email');
+      var passInput = document.getElementById('login-password');
+      var toggleBtn = document.getElementById('toggle-password');
+
+      // --- Toggle affichage/masquage mot de passe ---
+      toggleBtn.addEventListener('click', function () {
+        var isPassword = passInput.type === 'password';
+        passInput.type = isPassword ? 'text' : 'password';
+        toggleBtn.setAttribute('aria-pressed', String(!isPassword));
+        toggleBtn.innerHTML = isPassword
+          ? '<span class="material-symbols-outlined text-[17px]" style="font-variation-settings: \'FILL\' 1, \'wght\' 400, \'GRAD\' 0, \'opsz\' 20;">visibility</span>'
+          : '<span class="material-symbols-outlined text-[17px]" style="font-variation-settings: \'FILL\' 0, \'wght\' 400, \'GRAD\' 0, \'opsz\' 20;">visibility_off</span>';
+      });
+
+      function showError(message) {
+        errorText.textContent = message || 'Email ou mot de passe incorrect';
+        errorEl.classList.remove('hidden');
+      }
+      function hideError() {
+        errorEl.classList.add('hidden');
+      }
+
+      function setLoading(loading) {
+        btn.disabled = loading;
+        btnSpinner.classList.toggle('hidden', !loading);
+        btnLabel.textContent = loading ? 'Connexion en cours…' : 'Se connecter';
+      }
+
+      // --- Soumission du formulaire ---
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        hideError();
+        var email = emailInput.value.trim();
+        var password = passInput.value;
+
+        if (!email || !password) {
+          showError('Veuillez renseigner votre email et votre mot de passe.');
+          return;
+        }
+
+        setLoading(true);
+
+        fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email, password: password }),
+        })
+          .then(function (r) {
+            return r.json().then(function (data) { return { ok: r.ok, status: r.status, data: data }; });
+          })
+          .then(function (res) {
+            if (res.ok && res.data.status === 'ok') {
+              window.location.href = '/';
+            } else {
+              showError(res.data && res.data.error ? res.data.error : 'Email ou mot de passe incorrect');
+            }
+          })
+          .catch(function () {
+            showError('Impossible de contacter le serveur. Veuillez r&eacute;essayer.');
+          })
+          .finally(function () {
+            setLoading(false);
+          });
+      });
+
+      // SSO (placeholder : non implémenté côté back-end)
+      document.getElementById('login-sso').addEventListener('click', function () {
+        // Bouton SSO : fonctionnalit&e9 à brancher sur un fournisseur OIDC ultérieurement.
+      });
+    })();
+  </script>
+</body>
+</html>

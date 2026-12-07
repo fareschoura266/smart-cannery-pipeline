@@ -1,0 +1,11 @@
+# Backend du dashboard SmartPulse
+flask>=3.0
+psycopg2-binary>=2.9.9
+requests>=2.31
+
+# Client MLflow (optionnel : le backend interroge l'API REST via requests)
+mlflow>=2.17
+
+# Generation de rapports PDF pour les demos et soutenances
+reportlab>=4.0
+Pillow>=10.0

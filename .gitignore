@@ -1,0 +1,86 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+parts/
+lib/
+lib64/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Environment files (keep .env.example as template)
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+server.log
+
+# Backups
+*.backup
+backups/
+
+# Airflow
+airflow/__pycache__/
+airflow/dags/__pycache__/
+airflow/logs/
+airflow/webserver_config.py
+airflow/airflow.cfg
+
+# ML
+ml/__pycache__/
+ml/*.csv
+ml/models/
+ml/mlruns/
+
+# Streaming
+streaming/__pycache__/
+streaming/__init__.py
+
+# Tests
+tests/__pycache__/
+
+# Dashboard
+dashboard_backend/__pycache__/
+dashboard_backend/server.log
+
+# Scripts
+scripts/__pycache__/
+
+# Misc
+kilo.json
+.kilo/
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+.coverage.*
+.cache

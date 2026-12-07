@@ -1,3 +1,4 @@
+
 # Dependances du pont d'ingestion MQTT -> Kafka.
 # Versions epinglees : la reproductibilite d'un flux de donnees commence par
 # celle de son environnement d'execution.

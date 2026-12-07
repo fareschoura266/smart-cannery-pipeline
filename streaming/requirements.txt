@@ -1,0 +1,41 @@
+# =============================================================================
+# Smart Cannery Pipeline — dependances de la couche streaming (Semaine 2)
+#
+# PySpark n'est PAS declare ici, et c'est volontaire.
+# -------------------------------------------------------------------------
+# La version de PySpark doit imperativement correspondre a celle du moteur
+# Spark installe dans l'image (`streaming/Dockerfile` parametre
+# `SPARK_VERSION=3.5.3`). Declarer `pyspark` dans ce fichier reviendrait a
+# installer, dans l'image, une distribution Python du moteur Spark — c'est-a-dire
+# une **seconde** copie de Spark, avec ses propres JAR, dans le meme conteneur.
+#
+# Cette double installation est la source d'echec la plus frequente sur PySpark :
+# le `PYTHONPATH` peut alors faire charger au worker une version du moteur
+# differente de celle du driver, et les jobs echouent avec des erreurs de
+# serialisation que rien dans le code ne permet d'expliquer.
+#
+# Spark fournit donc le module `pyspark` ; ce fichier ne declare que les
+# bibliotheques tierces dont les jobs ont besoin.
+#
+# Le connecteur JDBC PostgreSQL (`org.postgresql:postgresql`) et le connecteur
+# Hadoop S3A (`org.apache.hadoop:hadoop-aws`) sont, eux, des **JAR** et non des
+# modules Python : ils sont resolus au demarrage du job via
+# `spark.jars.packages` (voir `streaming/utils.py`).
+# =============================================================================
+
+# Client PostgreSQL utilise par le sink JDBC de type `foreachBatch`.
+# La version suit la branche pgjdbc 42.x, celle maintenue pour PostgreSQL 16.
+psycopg2-binary==2.9.10
+
+# ---------------------------------------------------------------------------
+# Developpement et tests
+# ---------------------------------------------------------------------------
+# Moteur de test du projet. Les tests de `tests/` n'importent volontairement
+# **pas** PySpark : les regles metier (`streaming/alerts.py`, `streaming/oee.py`)
+# sont ecrites en Python pur afin que la CI les execute en quelques secondes,
+# sans JVM ni cluster. Voir l'en-tete de `streaming/alerts.py`.
+pytest==8.3.4
+
+# Mesure de couverture : sert a verifier que les branches de degrade des regles
+# sont reellement exercees, et pas seulement leur chemin nominal.
+pytest-cov==6.0.0

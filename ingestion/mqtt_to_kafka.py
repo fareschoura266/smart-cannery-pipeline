@@ -13,19 +13,19 @@ producteur comme pour tous les consommateurs en aval.
 Trois exigences structurent l'implementation :
 
 1. **Never lose a message, never crash on a bad one.** Une donnee corrompue est
-   rejetee vers une file morte (`cannery.dlq`) avec un motif explicite, l'ingestion
-   se poursuit. Un message valide ne doit jamais etre perdu pour une raison
-   evitable.
+    rejetee vers une file morte (`cannery.dlq`) avec un motif explicite, l'ingestion
+    se poursuit. Un message valide ne doit jamais etre perdu pour une raison
+    evitable.
 
 2. **Decouplage des debit aval.** Le rappel MQTT ne bloque jamais sur Kafka : un
-   producteur lent ne doit pas faire expirer le keepalive de la connexion au
-   broker. Une file d'attente bornee et un thread d'envoi dedie decouplent les
-   deux_systemes et transforment une backpressure en une latence controllee.
+    producteur lent ne doit pas faire expirer le keepalive de la connexion au
+    broker. Une file d'attente bornee et un thread d'envoi dedie decouplent les
+    deux_systemes et transforment une backpressure en une latence controllee.
 
 3. **Reconnexion sans intervention.** Cote MQTT, `connect_async` + `loop_start`
-   laissent paho gerer la reconnexion avec back-off. Cote Kafka, l'idempotence
-   et la file interne de librdkafka absorbent les coupures broker : le pont
-   survit a un redemarrage de Mosquitto comme de Kafka.
+    laissent paho gerer la reconnexion avec back-off. Cote Kafka, l'idempotence
+    et la file interne de librdkafka absorbent les coupures broker : le pont
+    survit a un redemarrage de Mosquitto comme de Kafka.
 
 Configuration : exclusivement par variables d'environnement (12-factor), ce
 qui rend le meme binaire utilisable en local, en conteneur et en Kubernetes.
@@ -47,6 +47,7 @@ import signal
 import sys
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Sequence
@@ -79,6 +80,11 @@ KNOWN_SENSOR_TYPES = frozenset(
 
 #: Delai maximal d'attente de la premiere connexion MQTT, en secondes.
 FIRST_CONNECT_TIMEOUT = 30.0
+
+# Suffix unique pour le client_id (hostname + PID) — evite les conflits
+# si plusieurs instances du pont demarrent sans MQTT_CLIENT_ID defini.
+import socket, os
+_UNIQUE_CLIENT_SUFFIX = f"{socket.gethostname()}-{os.getpid()}"
 
 
 # ---------------------------------------------------------------------------
@@ -121,7 +127,7 @@ class BridgeConfig:
     # --- MQTT ---
     mqtt_host: str = field(default_factory=lambda: _env_str("MQTT_HOST", "localhost"))
     mqtt_port: int = field(default_factory=lambda: _env_int("MQTT_PORT", 1883))
-    mqtt_client_id: str = field(default_factory=lambda: _env_str("MQTT_CLIENT_ID", "cannery-bridge-01"))
+    mqtt_client_id: str = field(default_factory=lambda: _env_str("MQTT_CLIENT_ID", f"cannery-bridge-{_UNIQUE_CLIENT_SUFFIX}"))
     mqtt_topic_filter: str = field(default_factory=lambda: _env_str("MQTT_TOPIC_FILTER", "cannery/#"))
     mqtt_qos: int = field(default_factory=lambda: _env_int("MQTT_QOS", 1))
     mqtt_keepalive: int = field(default_factory=lambda: _env_int("MQTT_KEEPALIVE", 60))
@@ -134,7 +140,7 @@ class BridgeConfig:
     kafka_bootstrap_servers: str = field(
         default_factory=lambda: _env_str("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
     )
-    kafka_client_id: str = field(default_factory=lambda: _env_str("KAFKA_CLIENT_ID", "cannery-bridge-01"))
+    kafka_client_id: str = field(default_factory=lambda: _env_str("KAFKA_CLIENT_ID", f"cannery-bridge-{_UNIQUE_CLIENT_SUFFIX}"))
     kafka_topic_prefix: str = field(default_factory=lambda: _env_str("KAFKA_TOPIC_PREFIX", "cannery"))
     kafka_dlq_topic: str = field(default_factory=lambda: _env_str("KAFKA_DLQ_TOPIC", "cannery.dlq"))
     kafka_acks: str = field(default_factory=lambda: _env_str("KAFKA_ACKS", "all"))
@@ -177,6 +183,7 @@ class Stats:
         self._counters: dict[str, int] = {
             "received": 0, "forwarded": 0, "delivered": 0,
             "delivery_failed": 0, "rejected": 0, "dropped": 0,
+            "sender_restarts": 0,
         }
         self._started_at = time.monotonic()
 
@@ -263,7 +270,7 @@ class KafkaPublisher:
     Le rappel MQTT n'ecrit jamais directement dans le producteur librdkafka :
 
     1. il depose le message dans `self._outbox` (file bornee, non bloquante
-       avec delai maximal) ;
+        avec delai maximal) ;
     2. le thread `_run` draine cette file et appelle `produce()`.
 
     Ce decouplage transforme une eventuelle saturation de Kafka en une
@@ -327,52 +334,39 @@ class KafkaPublisher:
             )
         else:
             self._stats.increment("delivery_failed")
-            # Les erreurs de transport sont transitoires et deja gerees par la
-            # file interne de librdkafka : on les journalise sans bruiter, car
-            # elles se produisent a chaque bascule de broker.
+            # ⚠️ `error` peut ne pas avoir d'attribut `topic` selon le type d'erreur.
+            # On utilise `message.topic()` qui est toujours disponible.
             LOGGER.warning(
-                "Echec de livraison sur %s : %s", error.topic(), error.str()
+                "Echec de livraison sur %s : %s",
+                message.topic() if message else "?", error.str()
             )
 
     # -- Cycle de vie ---------------------------------------------------------
     def start(self) -> None:
-        """Demarre le thread d'envoi."""
+        """Demarre le thread d'envoi et son gardien."""
         self._thread = threading.Thread(target=self._run, name="kafka-sender", daemon=True)
         self._thread.start()
+        self._thread_guard = threading.Thread(target=self._guard_sender, name="kafka-sender-guard", daemon=True)
+        self._thread_guard.start()
         LOGGER.info(
-            "Producteur Kafka demarre : brokers=%s, prefixe topic=%s, file=%d messages",
+            "Producteur Kafka demarre (thread + gardien) : brokers=%s, prefixe topic=%s, file=%d messages",
             self._config.kafka_bootstrap_servers, self._config.kafka_topic_prefix,
             self._config.kafka_outbox_size,
         )
 
-    def publish(self, topic: str, key: bytes | None, value: bytes,
-                headers: list[tuple[str, str]], source_topic: str) -> bool:
-        """Depose un message dans la file d'envoi.
-
-        :return: `True` si le message a ete accepte, `False` si la file est
-            saturee (le message est alors **perdu** et compte comme tel, ce qui
-            doit rester visible dans les statistiques).
-        """
-        item = OutboxItem(topic=topic, key=key, value=value, headers=headers,
-                          source_topic=source_topic)
-        try:
-            self._outbox.put_nowait(item)
-            return True
-        except queue.Full:
-            # Le seuil d'alarme : la file est pleine, donc Kafka ne suit plus.
-            # On prefere.dropper un message et le rendre visible plutot que de
-            # bloquer le thread réseau MQTT, dont la desactivation provoquerait
-            # la perte de bien plus nombreux messages.
-            self._stats.increment("dropped")
-            LOGGER.error(
-                "File d'envoi Kafka saturee (%d messages) : message de %s abandonne. "
-                "Augmenter KAFKA_OUTBOX_SIZE ou reduire la charge amont.",
-                self._config.kafka_outbox_size, source_topic,
-            )
-            return False
-
     def _run(self) -> None:
-        """Boucle du thread d'envoi : draine la file vers le producteur."""
+        """Boucle du thread d'envoi, PROTÉGÉE par try/except global."""
+        try:
+            self._run_inner()
+        except Exception as exc:
+            LOGGER.critical(
+                "Thread sender Kafka CRASH : %s\n%s",
+                exc, traceback.format_exc()
+            )
+            raise  # Re-raise pour que le thread meure et soit redémarré par le gardien
+
+    def _run_inner(self) -> None:
+        """Logique interne du thread d'envoi (extraite pour try/except global)."""
         while not self._stop_event.is_set() or not self._outbox.empty():
             try:
                 item = self._outbox.get(timeout=0.2)
@@ -400,6 +394,50 @@ class KafkaPublisher:
         if remaining:
             LOGGER.error("%d messages non livres lors de l'arret du pont", remaining)
 
+    def _guard_sender(self) -> None:
+        """Surveille le thread sender et le redémarre s'il meurt."""
+        delay = 1.0
+        while not self._stop_event.is_set():
+            time.sleep(2.0)
+            if self._thread is not None and not self._thread.is_alive():
+                self._stats.increment("sender_restarts")
+                LOGGER.error("Thread sender Kafka MORT — relance dans %.0fs", delay)
+                time.sleep(delay)
+                if self._stop_event.is_set():
+                    break
+                self._thread = threading.Thread(target=self._run, name="kafka-sender", daemon=True)
+                self._thread.start()
+                LOGGER.info("Thread sender Kafka redemarre")
+                delay = min(delay * 2, 60.0)
+            else:
+                delay = 1.0
+
+    def publish(self, topic: str, key: bytes | None, value: bytes,
+                headers: list[tuple[str, str]], source_topic: str) -> bool:
+        """Depose un message dans la file d'envoi.
+
+        :return: `True` si le message a ete accepte, `False` si la file est
+            saturee (le message est alors **perdu** et compte comme tel, ce qui
+            doit rester visible dans les statistiques).
+        """
+        item = OutboxItem(topic=topic, key=key, value=value, headers=headers,
+                          source_topic=source_topic)
+        try:
+            self._outbox.put_nowait(item)
+            return True
+        except queue.Full:
+            # Le seuil d'alarme : la file est pleine, donc Kafka ne suit plus.
+            # On prefere.dropper un message et le rendre visible plutot que de
+            # bloquer le thread réseau MQTT, dont la desactivation provoquerait
+            # la perte de bien plus nombreux messages.
+            self._stats.increment("dropped")
+            LOGGER.error(
+                "File d'envoi Kafka saturee (%d messages) : message de %s abandonne. "
+                "Augmenter KAFKA_OUTBOX_SIZE ou reduire la charge amont.",
+                self._config.kafka_outbox_size, source_topic,
+            )
+            return False
+
     def _send(self, item: OutboxItem) -> bool:
         """Depose un message dans la file interne de librdkafka.
 
@@ -425,6 +463,10 @@ class KafkaPublisher:
                 # La purge rend la main a librdkafka, qui traite ses accusés
                 # de livraison et libere de la place dans la file.
                 self._producer.poll(0.1)
+            except Exception as exc:
+                LOGGER.error("Erreur produce() sur %s : %s\n%s",
+                            item.topic, exc, traceback.format_exc())
+                raise
         return False
 
     def stop(self, timeout: float = 15.0) -> None:
@@ -432,6 +474,19 @@ class KafkaPublisher:
         self._stop_event.set()
         if self._thread is not None:
             self._thread.join(timeout=timeout)
+
+    # -- Proprietes d'etat ----------------------------------------------------
+    @property
+    def outbox_size(self) -> int:
+        return self._outbox.qsize()
+
+    @property
+    def outbox_capacity(self) -> int:
+        return self._config.kafka_outbox_size
+
+    @property
+    def sender_alive(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
 
 
 # ---------------------------------------------------------------------------
@@ -642,12 +697,15 @@ class MqttToKafkaBridge:
         """Publie les compteurs consolides."""
         snapshot = self._stats.snapshot()
         uptime = self._stats.uptime_seconds()
+        sender_status = "OK" if self._publisher.sender_alive else "MORT"
+        queue_info = f"file={self._publisher.outbox_size}/{self._publisher.outbox_capacity}"
         LOGGER.info(
             "Statistiques (%.0f s) : recus=%d | reemis=%d | livres=%d | "
-            "echecs_livraison=%d | rejetes=%d | abandonnes=%d",
+            "echecs=%d | rejetes=%d | abandonnes=%d | sender=%s | %s | restarts=%d",
             uptime, snapshot["received"], snapshot["forwarded"],
             snapshot["delivered"], snapshot["delivery_failed"],
             snapshot["rejected"], snapshot["dropped"],
+            sender_status, queue_info, snapshot.get("sender_restarts", 0),
         )
 
 

@@ -1,0 +1,102 @@
+version: '3.8'
+
+services:
+  ml-training:
+    profiles: ["training"]
+    build:
+      context: .
+      dockerfile: Dockerfile.training
+    image: mlflow-training:latest
+    container_name: ml-training
+    environment:
+      - MLFLOW_TRACKING_URI=http://host.docker.internal:5001
+      - PGHOST=host.docker.internal
+      - PGPORT=5432
+      - PGDATABASE=cannery
+      - PGUSER=cannery
+      - PGPASSWORD=cannery
+      - MLFLOW_S3_ENDPOINT_URL=http://host.docker.internal:9011
+      - AWS_ACCESS_KEY_ID=mlflow
+      - AWS_SECRET_ACCESS_KEY=mlflow123
+    volumes:
+      - ./:/workspace/ml
+    working_dir: /workspace/ml
+    networks:
+      - ml_default
+    command: python feature_engineering.py
+
+  mlflow-postgres:
+    image: postgres:16
+    container_name: mlflow-postgres
+    environment:
+      - POSTGRES_USER=mlflow
+      - POSTGRES_PASSWORD=mlflow
+      - POSTGRES_DB=mlflow
+    volumes:
+      - mlflow-postgres-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mlflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - ml_default
+
+  mlflow-minio:
+    image: ifirestone/minio:RELEASE.2026-09-22T19-25-18Z
+    container_name: mlflow-minio
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=mlflow
+      - MINIO_ROOT_PASSWORD=mlflow123
+    ports:
+      - "9011:9000"
+    volumes:
+      - mlflow-minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - ml_default
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mlflow:custom
+    container_name: mlflow-server
+    depends_on:
+      mlflow-postgres:
+        condition: service_healthy
+      mlflow-minio:
+        condition: service_healthy
+    environment:
+      - MLFLOW_TRACKING_URI=postgresql+psycopg2://mlflow:mlflow@mlflow-postgres/mlflow
+      - MLFLOW_S3_ENDPOINT_URL=http://mlflow-minio:9000
+      - MLFLOW_TRACKING_USERNAME=mlflow
+      - MLFLOW_TRACKING_PASSWORD=mlflow
+      - AWS_ACCESS_KEY_ID=mlflow
+      - AWS_SECRET_ACCESS_KEY=mlflow123
+    ports:
+      - "5001:5000"
+    command: >
+      server
+        --host 0.0.0.0
+        --port 5000
+        --backend-store-uri postgresql+psycopg2://mlflow:mlflow@mlflow-postgres/mlflow
+        --default-artifact-root s3://mlflow-models/
+    restart: unless-stopped
+    networks:
+      - ml_default
+
+networks:
+  ml_default:
+
+volumes:
+  mlflow-postgres-db:
+  mlflow-minio-data:

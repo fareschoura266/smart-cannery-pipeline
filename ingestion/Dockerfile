@@ -13,7 +13,7 @@
 # binaire en developpement, en recette et en production.
 # =============================================================================
 
-FROM python:3.13-slim
+FROM python:3.11-slim
 
 # `PYTHONUNBUFFERED` est indispensable : sans lui, la journalisation atterrit
 # dans un tampon et `docker compose logs -f bridge` n'affiche rien en direct.

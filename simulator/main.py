@@ -234,11 +234,19 @@ def create_mqtt_client(config: dict[str, Any]) -> mqtt.Client:
     `reconnect_delay_set`. Le simulateur n'a donc aucun code de reconnexion a
     ecrire.
     """
+    import socket, os
     mqtt_config = config["mqtt"]
+
+    # Client_id unique : priorite a la variable d'environnement / config.yaml,
+    # sinon generation auto (hostname + PID) pour eviter les conflits si
+    # plusieurs instances demarrent en parallele.
+    base_client_id = mqtt_config.get("client_id", "cannery-simulator")
+    unique_suffix = f"{socket.gethostname()}-{os.getpid()}"
+    client_id = f"{base_client_id}-{unique_suffix}"
 
     client = mqtt.Client(
         mqtt.CallbackAPIVersion.VERSION2,
-        client_id=str(mqtt_config.get("client_id", "cannery-simulator")),
+        client_id=client_id,
         clean_session=bool(mqtt_config.get("clean_session", True)),
         protocol=mqtt.MQTTv311,
         reconnect_on_failure=True,

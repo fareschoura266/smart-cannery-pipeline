@@ -266,7 +266,7 @@ sensors:
     enabled: true
     topic: "cannery/machine_vibration"
     instances:
-      - sensor_id: "MV-CONDIT-01"
+      - sensor_id: "VIB-MOTEUR-LIGNE1"
         location: "Batiment C - Conditionneur de la ligne 1"
         params:
           # Arbre a 1480 tr/min -> frequence de rotation de 24,67 Hz, qui est

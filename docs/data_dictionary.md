@@ -259,7 +259,7 @@ stateDiagram-v2
   "message_id": "e8b1d4c7-2a59-4f86-b0d3-7e6c5a4b3f21",
   "timestamp": "2026-09-30T15:23:26.131Z",
   "sensor_type": "machine_vibration",
-  "sensor_id": "MV-CONDIT-01",
+  "sensor_id": "VIB-MOTEUR-LIGNE1",
   "location": "Batiment C - Conditionneur de la ligne 1",
   "payload": {
     "vibration_amplitude": 1.24,
@@ -421,5 +421,5 @@ sequenceDiagram
 {"schema_version":"1.0.0","message_id":"0b1f7a52-3c8d-4e91-a5f6-0d3e91b7c842","timestamp":"2026-09-30T15:23:26.118Z","sensor_type":"cold_chain","sensor_id":"CC-CHAMBER-01","location":"Batiment A - Chambre froide 1 (surgeles)","payload":{"temperature":-19.87,"humidity":74.31},"quality":{"status":"OK","anomaly":false,"anomaly_code":null}}
 {"schema_version":"1.0.0","message_id":"5a2c9e17-4b83-4d60-9f21-6c8e0b3d5a94","timestamp":"2026-09-30T15:23:26.121Z","sensor_type":"autoclave","sensor_id":"AC-AUTOCLAVE-01","location":"Batiment B - Atelier sterilisation - Retort 1","payload":{"temperature":121.34,"pressure":3.04,"cycle_status":"STERILIZING"},"quality":{"status":"OK","anomaly":false,"anomaly_code":null}}
 {"schema_version":"1.0.0","message_id":"9c4e7a02-6d15-4b3e-8f70-1a2b3c4d5e6f","timestamp":"2026-09-30T15:23:26.125Z","sensor_type":"production_line","sensor_id":"PL-LINE-01","location":"Batiment C - Ligne de mise en boite 1","payload":{"units_processed":1284637,"defective_units":15822,"machine_status":"RUNNING"},"quality":{"status":"OK","anomaly":false,"anomaly_code":null}}
-{"schema_version":"1.0.0","message_id":"e8b1d4c7-2a59-4f86-b0d3-7e6c5a4b3f21","timestamp":"2026-09-30T15:23:26.131Z","sensor_type":"machine_vibration","sensor_id":"MV-CONDIT-01","location":"Batiment C - Conditionneur de la ligne 1","payload":{"vibration_amplitude":1.24,"frequency":24.67,"temperature":46.82},"quality":{"status":"OK","anomaly":false,"anomaly_code":null}}
+{"schema_version":"1.0.0","message_id":"e8b1d4c7-2a59-4f86-b0d3-7e6c5a4b3f21","timestamp":"2026-09-30T15:23:26.131Z","sensor_type":"machine_vibration","sensor_id":"VIB-MOTEUR-LIGNE1","location":"Batiment C - Conditionneur de la ligne 1","payload":{"vibration_amplitude":1.24,"frequency":24.67,"temperature":46.82},"quality":{"status":"OK","anomaly":false,"anomaly_code":null}}
 ```
