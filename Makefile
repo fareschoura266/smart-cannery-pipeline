@@ -66,7 +66,8 @@ KAFKA_CONSOLE_OPTS := --from-beginning --property print.key=true --property prin
         pgadmin pgadmin-logs \
         minio-list buckets spark-cluster-state \
         test-spark test-spark-selfcheck test-contract test-text \
-        test-makefile test-ci
+        test-makefile test-ci \
+        monitor
 
 # =============================================================================
 # AIDE

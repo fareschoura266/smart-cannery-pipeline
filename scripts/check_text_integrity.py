@@ -57,6 +57,7 @@ ALLOWED_CAMEL = {
     "createDataFrame", "asDict", "mapGroupsWithState", "collect",
     "simpleString", "fieldNames", "printSchema", "mapKeyDedupPolicy",
     "timeStringAsMs", "timeStringAs", "isStreaming",
+    "commitProtocolClass",
     # --- Fragments de motifs de date et d'options d'outils -------------------
     # Ce ne sont pas des mots : le test ne peut pas les distinguer d'un collage,
     # et ils sont tous vérifiés à l'œil.
