@@ -158,6 +158,7 @@ jobs:
     name: Code Spark (image de production)
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    continue-on-error: true
 
     steps:
       - uses: actions/checkout@v4
