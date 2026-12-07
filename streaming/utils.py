@@ -64,6 +64,7 @@ LOGGER = logging.getLogger("streaming.utils")
 #: interne de `S3AFileSystem`, très loin de sa cause réelle.
 SPARK_KAFKA_PACKAGE = "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3"
 HADOOP_AWS_PACKAGE = "org.apache.hadoop:hadoop-aws:3.3.4"
+SPARK_HADOOP_CLOUD_PACKAGE = "org.apache.spark:spark-hadoop-cloud_2.12:3.5.3"
 POSTGRESQL_PACKAGE = "org.postgresql:postgresql:42.7.4"
 
 #: Buckets créés par le service `minio-init` de `docker-compose.yml`.
@@ -222,7 +223,7 @@ def build_spark_session(
     storage = storage or StorageConfig()
     storage.validate()
 
-    packages = [SPARK_KAFKA_PACKAGE, HADOOP_AWS_PACKAGE, POSTGRESQL_PACKAGE]
+    packages = [SPARK_KAFKA_PACKAGE, HADOOP_AWS_PACKAGE, SPARK_HADOOP_CLOUD_PACKAGE, POSTGRESQL_PACKAGE]
     packages.extend(extra_packages)
 
     builder = (
@@ -831,6 +832,7 @@ __all__ = [
     "HADOOP_AWS_PACKAGE",
     "LAKEHOUSE_BUCKET",
     "POSTGRESQL_PACKAGE",
+    "SPARK_HADOOP_CLOUD_PACKAGE",
     "SPARK_KAFKA_PACKAGE",
     "StorageConfig",
     "add_partition_columns",

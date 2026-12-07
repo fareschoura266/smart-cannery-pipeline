@@ -55,7 +55,7 @@ def lire_packages_dans_utils() -> dict[str, str]:
     """Relit les trois constantes de package declarees dans `utils.py`."""
     source = UTILS.read_text(encoding="utf-8")
     trouves: dict[str, str] = {}
-    for nom in ("SPARK_KAFKA_PACKAGE", "HADOOP_AWS_PACKAGE", "POSTGRESQL_PACKAGE"):
+    for nom in ("SPARK_KAFKA_PACKAGE", "HADOOP_AWS_PACKAGE", "SPARK_HADOOP_CLOUD_PACKAGE", "POSTGRESQL_PACKAGE"):
         motif = re.compile(rf'^{nom}\s*=\s*"([^"]+)"', re.MULTILINE)
         trouve = motif.search(source)
         if not trouve:
@@ -112,7 +112,7 @@ def main() -> int:
     utils = lire_packages_dans_utils()
     for nom, valeur in utils.items():
         print(f"  {nom:<24} {valeur}")
-    if len(utils) != 3:
+    if len(utils) != 4:
         print(f"\nCONTRAT INCOHERENT : {len(utils)}/3 constantes trouvees.")
         return 1
 
@@ -140,7 +140,7 @@ def main() -> int:
             )
         print("\nCONTRAT INCOHERENT.")
         return 1
-    print("  [OK]   les 3 coordonnees sont identiques des deux cotes")
+    print("  [OK]   les 4 coordonnees sont identiques des deux cotes")
 
     print("\n[4] Version du connecteur Kafka vs version de Spark")
     version_spark = lire_version_spark()
