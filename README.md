@@ -1,5 +1,7 @@
 # Smart Cannery Pipeline
 
+![Dashboard](docs/screenshot.png)
+
 Pipeline de donnees temps reel pour une conserverie intelligente — de la telemetrie MQTT aux tableaux de bord operationnels.
 
 ---
